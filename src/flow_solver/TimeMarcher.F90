@@ -130,6 +130,7 @@ subroutine TimeMarcher
         call update_halo(vy,lvlhalo)
         call update_halo(vz,lvlhalo)
         call update_halo(pr,lvlhalo)
+        if (phasefield) call ApplyActiveCoreForcing
         call update_halo(temp,lvlhalo)
         if (salinity) call update_halo(sal,lvlhalo)
         if (phasefield) call update_halo(phi,lvlhalo)
