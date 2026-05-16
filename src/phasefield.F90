@@ -27,6 +27,10 @@ module afid_phasefield
     real, allocatable, dimension(:) :: am3spkr      !! Lower diagonal derivative coefficient for salinity
 
     real :: pf_direct_force = 0.9      !! phi contour above which velocity is forced exactly to zero pre-pressure solve
+    real, parameter :: active_core_r0 = 0.12         !! Initial ice radius for pf_IC=10
+    real, parameter :: active_core_radius = 0.06     !! Radius of actively cooled core for pf_IC=10
+    real, parameter :: active_core_temp = 0.0        !! Core temperature enforced for pf_IC=10
+    real, parameter :: active_core_t_inf = 1.0       !! Far-field liquid temperature for pf_IC=10
 
 contains
 
@@ -114,6 +118,8 @@ subroutine CreateInitialPhase
             h0 = 0.02
             call set_flat_interface(h0, .false.)
             call set_temperature_interface(h0, .true.)
+        elseif (pf_IC==10) then
+            call set_active_core_initial_condition(active_core_r0, active_core_radius, active_core_temp, active_core_t_inf)
         end if
     end if
     
@@ -138,6 +144,76 @@ subroutine read_phase_field_params(A, B, alpha)
         alpha = 3.987e-2
     end if
 end subroutine read_phase_field_params
+
+!> Set initial condition for a 2D actively cooled circular core in fresh water
+subroutine set_active_core_initial_condition(r0, r_core, t_core, t_inf)
+    use local_arrays, only: temp
+    real, intent(in) :: r0, r_core, t_core, t_inf
+
+    integer :: i, j, k
+    real :: rr, xc0, yc0, t_ice
+
+    xc0 = 0.5*alx3
+    yc0 = 0.5*ylen
+    t_ice = pf_Tm
+
+    do i=xstartr(3),xendr(3)
+        do j=xstartr(2),xendr(2)
+            do k=1,nxmr
+                rr = sqrt((xmr(k)-xc0)**2 + (ymr(j)-yc0)**2)
+                phi(k,j,i) = 0.5*(1.0 - tanh((rr-r0)/(2.0*pf_eps)))
+            end do
+        end do
+    end do
+
+    do i=xstart(3),xend(3)
+        do j=xstart(2),xend(2)
+            do k=1,nxm
+                rr = sqrt((xm(k)-xc0)**2 + (ym(j)-yc0)**2)
+                if (rr <= r_core) then
+                    temp(k,j,i) = t_core
+                else
+                    temp(k,j,i) = t_ice + 0.5*(t_inf - t_ice)*(1.0 + tanh((rr-r0)/(2.0*pf_eps)))
+                end if
+            end do
+        end do
+    end do
+end subroutine set_active_core_initial_condition
+
+!> Enforce a fixed actively cooled circular core at every time step
+subroutine ApplyActiveCoreForcing
+    use local_arrays, only: temp, vx, vy, vz
+    integer :: i, j, k
+    real :: rr, xc0, yc0
+
+    if (pf_IC /= 10) return
+
+    xc0 = 0.5*alx3
+    yc0 = 0.5*ylen
+
+    do i=xstart(3),xend(3)
+        do j=xstart(2),xend(2)
+            do k=1,nxm
+                rr = sqrt((xm(k)-xc0)**2 + (ym(j)-yc0)**2)
+                if (rr <= active_core_radius) then
+                    temp(k,j,i) = active_core_temp
+                    vx(k,j,i) = 0.0
+                    vy(k,j,i) = 0.0
+                    vz(k,j,i) = 0.0
+                end if
+            end do
+        end do
+    end do
+
+    do i=xstartr(3),xendr(3)
+        do j=xstartr(2),xendr(2)
+            do k=1,nxmr
+                rr = sqrt((xmr(k)-xc0)**2 + (ymr(j)-yc0)**2)
+                if (rr <= active_core_radius) phi(k,j,i) = 1.0
+            end do
+        end do
+    end do
+end subroutine ApplyActiveCoreForcing
 
 !> Impose a flat interface at height x=h0
 !! with ice phase for x>h0 if ice_above=.true. and vice versa
